@@ -441,11 +441,12 @@ class MainActivity : BaseActivity() {
                 is MainViewModel.UiEvent.ShowMessageAndFinish -> {
                     // Akış burada biter ve geri bildirim teklif edilmez: yüz/çip görüntüleri silinir.
                     com.verifyblind.mobile.util.FlowImageFiles.deleteAll(this)
+                    attestationDialog?.dismiss()
                     showMessage(event.title, event.message) { finishDeepLinkFlowOrUpdateUi(event.isDeepLink) }
                 }
 
                 is MainViewModel.UiEvent.CriticalError -> {
-                    showMessage(event.title, event.message) { finishAffinity() }
+                    if (attestationDialog?.isShowing != true) showAttestationDialog(event.title, event.message)
                 }
 
                 is MainViewModel.UiEvent.ForceUpdate -> showForceUpdateDialog(event.storeUrl)
@@ -509,6 +510,7 @@ class MainActivity : BaseActivity() {
                     val pending = viewModel.pendingRequest
                     if (pending != null) {
                         viewModel.pendingRequest = null
+                        updateStepperState(0)
                         showProcessingScreen(getString(R.string.please_wait), qrMode = true)
                         viewModel.fetchPartnerInfo(this, pending.nonce, pending.pkHash, pending.fromDeepLink)
                     } else {
@@ -643,6 +645,16 @@ class MainActivity : BaseActivity() {
                                     // Fail-closed: "alamadık" asla "geçti" değildir. Nonce iptal edilir ki
                                     // partner "lütfen bekleyiniz" ekranında asılı kalmasın.
                                     withContext(Dispatchers.IO) { viewModel.cancelQrNonce(loginCtx.nonce) }
+                                    if (lastLoginFaceFailReason == LOGIN_FACE_NO_CAMERA_PERMISSION) {
+                                        showMessage(
+                                            getString(R.string.liveness_camera_permission_title),
+                                            getString(R.string.liveness_camera_permission_body),
+                                            actionLabel = getString(R.string.btn_go_to_settings),
+                                            onAction = { finishDeepLinkFlowOrUpdateUi(loginCtx.fromDeepLink); openAppSettings() },
+                                            onDismiss = { finishDeepLinkFlowOrUpdateUi(loginCtx.fromDeepLink) }
+                                        )
+                                        return@launch
+                                    }
                                     val moveFailed = lastLoginFaceFailReason == LoginFaceActivity.FAIL_REASON_MOVE
                                     showMessage(
                                         getString(R.string.login_face_cancelled_title),
@@ -931,6 +943,8 @@ class MainActivity : BaseActivity() {
 
         // Stepper: Back button during card-add flow
         binding.btnStepperBack.setOnClickListener {
+            // Kart gönderilirken geri yok: istek sunucuda sürüyor, sonuç ekranı kendisi açar.
+            if (currentAddCardStep >= 4 && binding.viewFlipper.displayedChild == 4) return@setOnClickListener
             when (currentAddCardStep) {
                 1 -> { // Hazırlık → wallet
                     cameraManager.stopCamera()
@@ -1032,6 +1046,15 @@ class MainActivity : BaseActivity() {
                         if (viewModel.isHandshakeSuccessful) {
                             trackFlowHandshake()
                             handleNfcTag(tag)
+                        } else if (viewModel.lastAttestationFailure != null) {
+                            hadErrorInFlow = true
+                            showHandshakeErrorWarning(
+                                onSuccess = {
+                                    binding.tvNfcTitle.text = getString(R.string.nfc_card_searching)
+                                    trackFlowHandshake()
+                                },
+                                onCancel = { offerFeedbackThenFinish { updateUiState() } }
+                            )
                         } else {
                             toast(getString(R.string.server_connection_error))
                             binding.tvNfcTitle.text = getString(R.string.connection_error_title)
@@ -1084,6 +1107,7 @@ class MainActivity : BaseActivity() {
                 val ageVerdict = AgePolicy.evaluate(passportData.dg1.mrzInfo?.dateOfBirth)
                 if (ageVerdict == AgePolicy.Verdict.UNDER_MINIMUM_AGE) {
                     AppLog.warning("Kayıt reddedildi: asgari yaş sınırı karşılanmıyor", "NFC")
+                    hadErrorInFlow = true
                     viewModel.pendingPassportData = null
                     com.verifyblind.mobile.util.FlowTelemetry.nfcFailed(
                         "age_below_minimum", viewModel.handshakeNonce)
@@ -1094,9 +1118,9 @@ class MainActivity : BaseActivity() {
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle(getString(R.string.doc_age_below_minimum_title))
                             .setMessage(getString(R.string.doc_age_below_minimum))
-                            .setPositiveButton(android.R.string.ok, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ -> offerFeedbackThenFinish() }
+                            .setOnCancelListener { offerFeedbackThenFinish() }
                             .show()
-                        showNfcScanningScreen()
                     }
                     return@launch
                 }
@@ -1201,6 +1225,7 @@ class MainActivity : BaseActivity() {
             toast(getString(R.string.err_passport_data_lost))
             return
         }
+        updateStepperState(5)
         showProcessingScreen(getString(R.string.creating_identity))
         lifecycleScope.launch(Dispatchers.IO) {
             viewModel.finalizeRegistration(this@MainActivity, passportData) { status ->
@@ -1361,7 +1386,9 @@ class MainActivity : BaseActivity() {
         }
     }
 
-    fun startAddCardFlow() {
+    fun startAddCardFlow(demo: Boolean = false) {
+        // Yarıda bırakılan demo akışının bayrağı gerçek kart eklemeye taşınmasın.
+        viewModel.isDemoMode = demo
         if (!viewModel.isDemoMode) {
             val nfc = NfcAdapter.getDefaultAdapter(this)
             if (nfc == null) {
@@ -1448,8 +1475,7 @@ class MainActivity : BaseActivity() {
             .setTitle(getString(R.string.demo_card_notice_title))
             .setMessage(getString(R.string.demo_card_notice_message))
             .setPositiveButton(getString(R.string.common_ok)) { _, _ ->
-                viewModel.isDemoMode = true
-                startAddCardFlow()
+                startAddCardFlow(demo = true)
             }
             .setNegativeButton(getString(R.string.btn_cancel), null)
             .show()
@@ -1482,6 +1508,18 @@ class MainActivity : BaseActivity() {
 
     /** Son iptalin sebebi ([LoginFaceActivity.FAIL_REASON_MOVE] → "hareketi göremedik" mesajı). */
     private var lastLoginFaceFailReason: String? = null
+    private val LOGIN_FACE_NO_CAMERA_PERMISSION = "no_camera_permission"
+
+    /** Kamera izni isteminin cevabını bekleyen askıya alınmış çağrı. */
+    private var cameraPermissionContinuation: kotlin.coroutines.Continuation<Boolean>? = null
+
+    private val cameraPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val cont = cameraPermissionContinuation
+        cameraPermissionContinuation = null
+        cont?.resumeWith(Result.success(granted))
+    }
 
     private val loginFaceLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
@@ -1548,13 +1586,22 @@ class MainActivity : BaseActivity() {
         nonce: String? = null,
     ): com.verifyblind.mobile.api.LoginFaceProof? {
         lastLoginFaceFailReason = null
+        // İzin istemi ve yüz ekranı bu activity'yi durdurur; uygulama kilidi akışın ortasında
+        // açılmasın. Bayrağı handleBiometricDecrypt'in finally'si bırakır.
+        viewModel.isCryptoOperationActive = true
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA)
             != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            // İzin yoksa giriş tamamlanamaz. QR taraması izni zaten almış oluyor; buraya yalnız
-            // deeplink/bildirim gibi kamerayı hiç açmamış yollar düşer.
-            toast(getString(R.string.camera_permission_required))
-            return null
+            // QR taraması izni zaten almış oluyor; buraya yalnız deeplink/bildirim gibi kamerayı
+            // hiç açmamış yollar düşer.
+            val granted = kotlin.coroutines.suspendCoroutine<Boolean> { cont ->
+                cameraPermissionContinuation = cont
+                cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
+            }
+            if (!granted) {
+                lastLoginFaceFailReason = LOGIN_FACE_NO_CAMERA_PERMISSION
+                return null
+            }
         }
         return kotlin.coroutines.suspendCoroutine { cont ->
             loginFaceContinuation = cont
@@ -1613,6 +1660,7 @@ class MainActivity : BaseActivity() {
             startActivity(
                 Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                     data = android.net.Uri.fromParts("package", packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
         } catch (e: Exception) {
@@ -1722,12 +1770,14 @@ class MainActivity : BaseActivity() {
     private fun demoProceedAfterNfc() {
         lifecycleScope.launch {
             kotlinx.coroutines.delay(2000)
+            if (!viewModel.isDemoMode || !isNfcScanScreenActive) return@launch
             withContext(Dispatchers.Main) {
                 stopNfcProgressAnimation()
                 binding.tvNfcTitle.text = getString(R.string.nfc_completed)
                 binding.pbNfc.progress = 100
                 stopNfcPulseAnimation()
                 binding.nfcCircleInner.background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_success_circle)
+                updateStepperState(5)
                 showProcessingScreen(getString(R.string.creating_identity))
                 lifecycleScope.launch(Dispatchers.IO) {
                     viewModel.completeDemoRegistration(this@MainActivity)
@@ -2029,6 +2079,49 @@ class MainActivity : BaseActivity() {
 
     // ──────────────────────── Dialogs ────────────────────────
 
+    private var attestationDialog: AlertDialog? = null
+
+    /**
+     * Enclave doğrulanamadı. Doğrulama tutmadan hiçbir şey gönderilmez; kişi yeniden dener ya da
+     * akışı kapatır. [onCancel] verilmezse açık olan akış kapatılır.
+     */
+    private fun showAttestationDialog(
+        title: String,
+        message: String,
+        onSuccess: (() -> Unit)? = null,
+        onCancel: (() -> Unit)? = null
+    ) {
+        attestationDialog?.dismiss()
+        attestationDialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setCancelable(false)
+            .setPositiveButton(getString(R.string.handshake_retry)) { _, _ ->
+                toast(getString(R.string.handshake_connecting))
+                lifecycleScope.launch {
+                    viewModel.ensureHandshake(this@MainActivity)
+                    if (viewModel.isHandshakeSuccessful) onSuccess?.invoke()
+                    else showHandshakeErrorWarning(onSuccess, onCancel)
+                }
+            }
+            .setNegativeButton(getString(R.string.btn_close)) { _, _ ->
+                when {
+                    onCancel != null -> onCancel()
+                    binding.viewFlipper.visibility != android.view.View.VISIBLE -> Unit
+                    currentAddCardStep > 0 -> {
+                        cameraManager.stopCamera()
+                        hadErrorInFlow = true
+                        offerFeedbackThenFinish()
+                    }
+                    else -> {
+                        cameraManager.stopCamera()
+                        finishDeepLinkFlowOrUpdateUi()
+                    }
+                }
+            }
+            .show()
+    }
+
     /**
      * @param onCancel kullanıcı vazgeçtiğinde (ya da yeniden deneme de başarısız olduğunda) çalışır.
      *   Akışın ORTASINDAN çağrılıyorsa vermek ZORUNLU: aksi halde kullanıcı el sıkışması ölü bir
@@ -2039,6 +2132,10 @@ class MainActivity : BaseActivity() {
         onSuccess: (() -> Unit)? = null,
         onCancel: (() -> Unit)? = null
     ) {
+        viewModel.lastAttestationFailure?.let { (title, message) ->
+            showAttestationDialog(title, message, onSuccess, onCancel)
+            return
+        }
         val (title, message) = viewModel.getHandshakeErrorMessage()
         if (title == getString(R.string.security_block_title)) {
             showSecurityBlockDialog(onSuccess)
@@ -2053,6 +2150,8 @@ class MainActivity : BaseActivity() {
                     viewModel.performHandshake(this@MainActivity)
                     if (viewModel.isHandshakeSuccessful) {
                         withContext(Dispatchers.Main) { onSuccess?.invoke() }
+                    } else if (viewModel.lastAttestationFailure != null) {
+                        showHandshakeErrorWarning(onSuccess, onCancel)
                     } else {
                         // Yeniden deneme de tutmadı → akışı kapat; toast tek başına kullanıcıyı
                         // ilerleyemediği bir ekranda bırakıyordu.
@@ -2091,6 +2190,8 @@ class MainActivity : BaseActivity() {
                     viewModel.performHandshake(this@MainActivity)
                     if (viewModel.isHandshakeSuccessful) {
                         withContext(Dispatchers.Main) { onSuccess?.invoke() }
+                    } else if (viewModel.lastAttestationFailure != null) {
+                        showHandshakeErrorWarning(onSuccess)
                     } else {
                         withContext(Dispatchers.Main) { toast(getString(R.string.handshake_retry_failed)) }
                     }

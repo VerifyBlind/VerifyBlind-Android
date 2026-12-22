@@ -160,6 +160,12 @@ class LoginFaceActivity : BaseActivity() {
         setContentView(binding.root)
         applySystemBarInsets()
 
+        // Ekran açık kalır, parlaklık en üstte: ekran yüzü aydınlatır (LivenessActivity / iOS paritesi).
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val lp = window.attributes
+        lp.screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+        window.attributes = lp
+
         // Yüz çerçevesi — LivenessActivity ile AYNI görünüm (tek boyut; oval değil, bkz.
         // FaceFrameOverlayView).
         binding.faceFrameOverlay.visibility = View.VISIBLE

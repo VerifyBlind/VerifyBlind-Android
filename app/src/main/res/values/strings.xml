@@ -60,7 +60,7 @@
 
     <!-- How It Works Dialog -->
     <string name="how_it_works_title">How Does the System Work?</string>
-    <string name="how_it_works_desc">VerifyBlind uses Zero-Knowledge Proof technology. Your identity data is stored encrypted only on your phone and is never stored on our servers. We only verify the cryptographic proof of your identity.</string>
+    <string name="how_it_works_desc">Your identity data is stored encrypted on your phone. During verification it is briefly decrypted, processed and deleted inside an isolated secure environment (enclave). The site receives only the answer to its question.</string>
 
     <!-- History Actions -->
     <string name="history_action_registration">Card Added</string>
@@ -247,7 +247,7 @@
     <!-- Giriş anındaki canlı yüz adımı (LoginFaceActivity). Jest YOK: bu ekran ~2 saniyede
          bitmeli, yoksa 2FA/step-up kullanım alanı ölür. -->
     <string name="login_face_title">Confirm it is you</string>
-    <string name="login_face_subtitle">Look at the camera, then do the move we ask for. Only the ID owner can complete a verification.</string>
+    <string name="login_face_subtitle">Look at the camera, then do the three moves we ask for. Only the ID owner can complete a verification.</string>
     <string name="login_face_status_looking">Looking for your face…</string>
     <string name="login_face_status_hold">Hold still…</string>
     <string name="login_face_status_adjust">Take off glasses if you wear them, and face the light</string>
@@ -600,10 +600,10 @@
     <string name="backup_loc_file">Save to file</string>
     <string name="restore_loc_device">File on my phone</string>
     <string name="backup_encrypt_checkbox">Encrypt (recommended)</string>
-    <string name="backup_password_hint">Password (min. 6 characters)</string>
+    <string name="backup_password_hint">Password (min. 10 characters, not only digits)</string>
     <string name="backup_password_warning">If you forget your password you will permanently lose your activity history.</string>
     <string name="backup_plaintext_warning">Anyone with access to your cloud account can see which services you proved your identity to and when.</string>
-    <string name="backup_password_too_short">Password must be at least 6 characters.</string>
+    <string name="backup_password_too_short">Password must be at least 10 characters and cannot be only digits.</string>
     <string name="backup_do_export">Back up</string>
     <string name="backup_saved_title">Backup saved</string>
     <string name="backup_saved_info">Your backup file has been saved.</string>
@@ -617,6 +617,7 @@
     <string name="restore_no_files">No backup files found.</string>
     <string name="restore_pick_file">Choose a backup</string>
     <string name="restore_password_title">Enter backup password</string>
+    <string name="restore_password_hint">Backup password</string>
     <string name="restore_wrong_password">Wrong password.</string>
     <string name="restore_result">%1$d added, %2$d skipped.</string>
     <string name="delete_all_title">Delete all history?</string>
@@ -635,7 +636,7 @@
     <string name="legal_terms_link_dpa">Data Processing Agreement</string>
     <string name="legal_terms_link_disclosure">Privacy Notice</string>
     <string name="legal_terms_summary_title">In short</string>
-    <string name="legal_terms_summary_body">· Your identity number never leaves your device or the secure enclave.\n· You may only use the app with your own ID card.\n· The app is not a substitute for an official identity document.\n· You must have completed 15 years of age.\n· You can delete all your data at any time from Settings.</string>
+    <string name="legal_terms_summary_body">· Your identity number never leaves your device or the secure enclave.\n· You may only use the app with your own ID card.\n· The app is not a substitute for an official identity document.\n· You must have completed 15 years of age.\n· You can delete all data on your phone at any time from Settings.</string>
     <string name="legal_terms_checkbox">I have read and accept the Terms of Use and the Data Processing Agreement.</string>
     <string name="legal_terms_disclosure_checkbox">I have read and understood the Privacy Notice.</string>
     <string name="legal_terms_accept">Accept and continue</string>

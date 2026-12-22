@@ -60,7 +60,7 @@
 
     <!-- How It Works Dialog -->
     <string name="how_it_works_title">Sistem Nasıl Çalışır?</string>
-    <string name="how_it_works_desc">VerifyBlind, Sıfır Bilgi Kanıtı (Zero-Knowledge Proof) teknolojisi kullanır. Kimlik verileriniz sadece telefonunuzda şifreli saklanır ve sunucularımızda asla saklanmaz. Sadece kimliğinizin kriptografik kanıtını doğrularız.</string>
+    <string name="how_it_works_desc">Kimlik verileriniz telefonunuzda şifreli saklanır. Doğrulama sırasında yalıtılmış güvenli ortamda (enclave) kısa süre çözülür, işlenir ve silinir. Siteye yalnız sorduğu sorunun cevabı gider.</string>
 
     <!-- History Actions -->
     <string name="history_action_registration">Kart Eklendi</string>
@@ -245,7 +245,7 @@
     <!-- Giriş anındaki canlı yüz adımı (LoginFaceActivity). Jest YOK: bu ekran ~2 saniyede
          bitmeli, yoksa 2FA/step-up kullanım alanı ölür. -->
     <string name="login_face_title">Sizin olduğunuzu doğrulayalım</string>
-    <string name="login_face_subtitle">Kameraya bakın, ardından istenen hareketi yapın. Doğrulamayı yalnız kimliğin sahibi tamamlayabilir.</string>
+    <string name="login_face_subtitle">Kameraya bakın, ardından istenen üç hareketi yapın. Doğrulamayı yalnız kimliğin sahibi tamamlayabilir.</string>
     <string name="login_face_status_looking">Yüzünüz aranıyor…</string>
     <string name="login_face_status_hold">Sabit durun…</string>
     <string name="login_face_status_adjust">Gözlüğünüz varsa çıkarın ve yüzünüzü ışığa dönün</string>
@@ -598,10 +598,10 @@
     <string name="backup_loc_file">Dosya olarak kaydet</string>
     <string name="restore_loc_device">Telefonumdaki dosya</string>
     <string name="backup_encrypt_checkbox">Şifrele (önerilir)</string>
-    <string name="backup_password_hint">Parola (en az 6 karakter)</string>
+    <string name="backup_password_hint">Parola (en az 10 karakter, yalnız rakam olamaz)</string>
     <string name="backup_password_warning">Parolanızı unutursanız işlem geçmişinizi kalıcı olarak kaybedersiniz.</string>
     <string name="backup_plaintext_warning">Bulut hesabınıza erişebilen herkes hangi hizmetlere ne zaman kimlik kanıtladığınızı görebilir.</string>
-    <string name="backup_password_too_short">Parola en az 6 karakter olmalı.</string>
+    <string name="backup_password_too_short">Parola en az 10 karakter olmalı ve yalnız rakamdan oluşmamalı.</string>
     <string name="backup_do_export">Yedekle</string>
     <string name="backup_saved_title">Yedek kaydedildi</string>
     <string name="backup_saved_info">Yedek dosyanız kaydedildi.</string>
@@ -615,6 +615,7 @@
     <string name="restore_no_files">Yedek dosyası bulunamadı.</string>
     <string name="restore_pick_file">Bir yedek seçin</string>
     <string name="restore_password_title">Yedek parolasını girin</string>
+    <string name="restore_password_hint">Yedek parolası</string>
     <string name="restore_wrong_password">Yanlış parola.</string>
     <string name="restore_result">%1$d eklendi, %2$d atlandı.</string>
     <string name="delete_all_title">Tüm geçmiş silinsin mi?</string>
@@ -633,7 +634,7 @@
     <string name="legal_terms_link_dpa">Veri İşleme Sözleşmesi</string>
     <string name="legal_terms_link_disclosure">Aydınlatma Metni</string>
     <string name="legal_terms_summary_title">Kısaca</string>
-    <string name="legal_terms_summary_body">· Kimlik numaranız cihazınızdan ve güvenli enclave\'den dışarı çıkmaz.\n· Uygulamayı yalnızca kendi kimlik kartınızla kullanabilirsiniz.\n· Uygulama resmi kimlik belgesi yerine geçmez.\n· 15 yaşını doldurmuş olmalısınız.\n· Tüm verilerinizi istediğiniz an Ayarlar\'dan silebilirsiniz.</string>
+    <string name="legal_terms_summary_body">· Kimlik numaranız cihazınızdan ve güvenli enclave\'den dışarı çıkmaz.\n· Uygulamayı yalnızca kendi kimlik kartınızla kullanabilirsiniz.\n· Uygulama resmi kimlik belgesi yerine geçmez.\n· 15 yaşını doldurmuş olmalısınız.\n· Telefonunuzdaki tüm verileri istediğiniz an Ayarlar\'dan silebilirsiniz.</string>
     <string name="legal_terms_checkbox">Kullanım Şartları\'nı ve Veri İşleme Sözleşmesi\'ni okudum, kabul ediyorum.</string>
     <string name="legal_terms_disclosure_checkbox">Aydınlatma Metni\'ni okudum ve anladım.</string>
     <string name="legal_terms_accept">Kabul et ve devam et</string>

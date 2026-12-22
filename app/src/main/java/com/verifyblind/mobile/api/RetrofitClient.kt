@@ -29,8 +29,8 @@ object RetrofitClient {
         .addInterceptor(NetworkRetryInterceptor())
         .addInterceptor(logging)
         .connectTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)    // 0 = sonsuz — sunucu cevap verene kadar bekle
-        .writeTimeout(0, TimeUnit.SECONDS)   // 0 = sonsuz — büyük payload yükleme
+        .readTimeout(60, TimeUnit.SECONDS)   // iOS timeoutIntervalForRequest paritesi
+        .writeTimeout(60, TimeUnit.SECONDS)  // tek yazma başına; büyük yükün toplam süresi değil
         .build()
 
     val api: KimlikApi by lazy {

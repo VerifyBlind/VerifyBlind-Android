@@ -123,6 +123,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // diye yolluyor ve içindeki "güvenlik" kelimesi eksik Integrity token'ı da, cihaz bütünlük
     // reddini de aynı kutuya düşürüyordu.
     private var lastHandshakeErrorCode: String? = null
+    /** Son el sıkışmada enclave doğrulaması düştüyse (başlık, mesaj); ağ hatasından ayırt etmek için. */
+    @Volatile
+    var lastAttestationFailure: Pair<String, String>? = null
+        private set
 
     // User / Ticket
     var userPubKey: String? = null
@@ -352,6 +356,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ──────────────────────── Handshake ────────────────────────
 
+    /** Enclave doğrulanamadı: eldeki anahtar ve iki el sıkışma da geçersiz sayılır (fail-closed). */
+    private fun onAttestationFailed(title: String, message: String) {
+        enclavePubKey = null
+        _isHandshakeSuccessful = false
+        _isLoginHandshakeSuccessful = false
+        lastHandshakeErrorCode = null
+        lastHandshakeErrorKind = HandshakeErrorKind.OTHER
+        lastHandshakeError = message
+        lastAttestationFailure = Pair(title, message)
+        _uiEvent.postValue(UiEvent.CriticalError(title, message))
+    }
+
+    /** Kayıt nonce'u gönderildi, bir daha kullanılamaz. Giriş el sıkışması (enclave anahtarı) taze kalır. */
+    private fun invalidateRegisterHandshake() {
+        if (isHandshakeSuccessful) {
+            _isLoginHandshakeSuccessful = true
+            loginHandshakeCompletedAt = handshakeCompletedAt
+        }
+        _isHandshakeSuccessful = false
+        handshakeCompletedAt = 0L
+    }
+
     suspend fun performHandshake(context: Context) = withContext(Dispatchers.IO) {
         if (isHandshaking) return@withContext
         // Security gate: outdated APKs must not perform handshake.
@@ -361,6 +387,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isHandshaking = true
         _isHandshakeSuccessful = false
         handshakeCompletedAt = 0L
+        lastAttestationFailure = null
 
         try {
             if (userPubKey == null) {
@@ -397,7 +424,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // Local dev mode: no real Nitro Enclave — skip attestation, use key directly
                     serverKey = body.enclavePubKey ?: run {
                         log("❌ CRITICAL: No enclave_pub_key in handshake response (local mode)!")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_enclave_key_missing)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_enclave_key_missing))
                         return@withContext
                     }
                     log("⚠️ LOCAL API MODE: Attestation skipped, enclave key taken directly from response.")
@@ -412,7 +439,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val attestDoc = body.attestationDocument
                     if (attestDoc.isNullOrBlank()) {
                         log("❌ CRITICAL: No attestation document in handshake response!")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_attestation_missing)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_attestation_missing))
                         return@withContext
                     }
 
@@ -425,13 +452,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (!attestResult.isValid) {
                         com.verifyblind.mobile.util.AppLog.error("Android hardware attestation FAILED: ${attestResult.failReason}")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.error_attestation_title), friendlyAttestMessage(attestResult.failureKind)))
+                        onAttestationFailed(str(R.string.error_attestation_title), friendlyAttestMessage(attestResult.failureKind))
                         return@withContext
                     }
 
                     serverKey = attestResult.enclavePubKey ?: run {
                         log("❌ CRITICAL: Could not extract Enclave Pub Key from Attestation!")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_attestation_key_unreadable)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_attestation_key_unreadable))
                         return@withContext
                     }
 
@@ -529,6 +556,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isLoginHandshaking = true
         _isLoginHandshakeSuccessful = false
         loginHandshakeCompletedAt = 0L
+        if (lastAttestationFailure != null) {
+            lastAttestationFailure = null
+            lastHandshakeError = null
+        }
 
         try {
             if (userPubKey == null) userPubKey = CryptoUtils.ensureKeyExists()
@@ -552,7 +583,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     // Local dev mode: no real Nitro Enclave — skip attestation, use key directly
                     enclavePubKey = body.enclavePubKey ?: run {
                         log("❌ CRITICAL: No enclave_pub_key in login-handshake response (local mode)!")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_enclave_key_missing)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_enclave_key_missing))
                         return@withContext
                     }
                     log("⚠️ LOCAL API MODE: Login-handshake attestation skipped.")
@@ -560,7 +591,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val attestDoc = body.attestationDocument
                     if (attestDoc.isNullOrBlank()) {
                         log("❌ CRITICAL: No attestation document in login-handshake response!")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_attestation_missing)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_attestation_missing))
                         return@withContext
                     }
 
@@ -571,7 +602,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                     if (!attestResult.isValid) {
                         com.verifyblind.mobile.util.AppLog.error("Android login-handshake attestation FAILED: ${attestResult.failReason}")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.error_attestation_title), friendlyAttestMessage(attestResult.failureKind)))
+                        onAttestationFailed(str(R.string.error_attestation_title), friendlyAttestMessage(attestResult.failureKind))
                         return@withContext
                     }
 
@@ -579,7 +610,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         log("❌ CRITICAL: Could not extract Enclave Pub Key from login-handshake attestation!")
                         // Attestation'dan enclave anahtarı çıkarılamadı = gerçek güvenlik/sistem arızası → Sentry ERROR.
                         AppLog.error("KRİTİK: login-handshake attestation'dan Enclave Pub Key çıkarılamadı", "LoginHandshake")
-                        _uiEvent.postValue(UiEvent.CriticalError(str(R.string.security_error_title), str(R.string.error_attestation_key_unreadable)))
+                        onAttestationFailed(str(R.string.security_error_title), str(R.string.error_attestation_key_unreadable))
                         return@withContext
                     }
                 }
@@ -627,7 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         object Unreachable : AttestProbe()   // ağ/sunucu → snapshot fallback
     }
 
-    /** Security ekranı için YAN-ETKİSİZ attestation sondası — CriticalError/app-close YOK.
+    /** Security ekranı için YAN-ETKİSİZ attestation sondası — CriticalError kutusu YOK.
      *  Verified'da last_* prefs'i günceller; ağ/HTTP hatasında Unreachable (snapshot korunur). */
     suspend fun probeAttestation(context: Context): AttestProbe = withContext(Dispatchers.IO) {
         try {
@@ -860,6 +891,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Ham `e.message` GÖSTERİLMEZ: internet kapalıyken kullanıcı "Unable to resolve host
             // api.verifyblind.com" görüyordu — anlaşılmaz ve sunucu çökmüş izlenimi veriyordu.
             AppLog.failure("Kayıt gönderilemedi", "Register", e)
+            invalidateRegisterHandshake()
             // ShowMessage DEĞİL ShowMessageAndFinish: ilki yalnızca diyalog gösterir ve
             // kullanıcıyı "Kimlik Oluşturuluyor / Sunucu Doğrulanıyor" ekranında ASILI
             // bırakır — çıkış yolu kalmaz. Akış burada bitmeli.
@@ -903,6 +935,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val res = RetrofitClient.api.register(req)
         if (res.isSuccessful && res.body() != null) {
             log("Register Request Sent. Processing Ticket...")
+            invalidateRegisterHandshake()
 
             try {
                 val body = res.body()!!
@@ -941,6 +974,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // ERR_CHOREO_IDENTITY de aynı yola gider: hareket karelerinden birinde yüz kartla
             // eşleşmedi (kötü ışık, çerçeveden taşan yüz). Sunucu bunu yeniden denenebilir sayıp
             // nonce'u geri açıyor; aynı dizi yeni karelerle tekrar yürütülür.
+            if (errorCodeOf(errBody) !in LIVENESS_RETRY_CODES) invalidateRegisterHandshake()
             _uiEvent.postValue(
                 if (errorCodeOf(errBody) in LIVENESS_RETRY_CODES)
                     UiEvent.LivenessRetryRequired(parsedError)
@@ -1159,13 +1193,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!isLoginHandshakeSuccessful) {
                 ensureLoginHandshake(context)
             }
-            // HARDENING (invariant): taze verified login-handshake yoksa GÖNDERME. Verification hatası
-            // performLoginHandshake'te zaten CriticalError→app-close verir; buraya yalnız ağ/refresh
-            // başarısızlığı düşer → bağlantı mesajıyla dur, ticket'i asla bayat/eksik anahtarla yollama.
+            // HARDENING (invariant): taze verified login-handshake yoksa GÖNDERME. Doğrulama hatası
+            // da ağ hatası da buraya düşer → sebebini göster, akışı bitir; ticket'i asla bayat/eksik
+            // anahtarla yollama.
             if (!isLoginHandshakeSuccessful || enclavePubKey == null) {
                 _uiEvent.postValue(UiEvent.ShowMessageAndFinish(
-                    str(R.string.connection_error_title),
-                    lastLoginHandshakeError ?: str(R.string.handshake_error_generic),
+                    lastAttestationFailure?.first ?: str(R.string.connection_error_title),
+                    lastAttestationFailure?.second ?: lastLoginHandshakeError ?: str(R.string.handshake_error_generic),
                     loginContext.fromDeepLink))
                 return null
             }

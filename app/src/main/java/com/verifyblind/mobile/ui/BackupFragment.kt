@@ -135,6 +135,10 @@ class BackupFragment : Fragment() {
             val action = pendingCloudAction
             pendingCloudAction = null
             action?.invoke()
+        } else if (pendingCloudAction != null) {
+            // Dropbox'tan sonuçsuz dönüldü (vazgeçti): kilit bastırması açık kalmasın.
+            pendingCloudAction = null
+            endCloudFlow()
         }
     }
 
@@ -208,7 +212,7 @@ class BackupFragment : Fragment() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val encrypt = encryptCheck.isChecked
                 val password = passwordEdit.text?.toString().orEmpty()
-                if (encrypt && password.length < 6) {
+                if (encrypt && (password.length < 10 || password.all { it.isDigit() })) {
                     passwordEdit.error = getString(R.string.backup_password_too_short)
                     return@setOnClickListener
                 }
@@ -371,7 +375,7 @@ class BackupFragment : Fragment() {
     private fun promptPasswordThenImport(json: String) {
         val ctx = requireContext()
         val edit = EditText(ctx).apply {
-            hint = getString(R.string.backup_password_hint)
+            hint = getString(R.string.restore_password_hint)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         AlertDialog.Builder(ctx)
@@ -528,5 +532,13 @@ class BackupFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    override fun onDestroy() {
+        if (pendingCloudAction != null) {
+            pendingCloudAction = null
+            endCloudFlow()
+        }
+        super.onDestroy()
     }
 }
