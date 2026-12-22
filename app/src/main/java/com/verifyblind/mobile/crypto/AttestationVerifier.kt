@@ -21,11 +21,13 @@ import java.security.cert.CollectionCertStoreParameters
 import java.security.cert.X509CertSelector
 import java.security.cert.PKIXBuilderParameters
 import java.security.cert.CertPathBuilder
+import java.security.cert.CertPathBuilderException
 import java.security.Signature
 import java.security.spec.RSAPublicKeySpec
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Date
 import com.verifyblind.mobile.BuildConfig
 import com.verifyblind.mobile.util.AppLog
 
@@ -239,22 +241,11 @@ IwLz3/Y=
                 factory.generateCertificate(cabundleObj[i].GetByteString().inputStream()) as X509Certificate
             }
 
-            // 3. Otomatik Zincir Doğrulayıcı (CertPathBuilder) Ayarları
-            // Not: cabundle içindeki sıra belirsiz olabilir. CertPathBuilder otomatik sıralar.
-            val certsToStore = mutableListOf<X509Certificate>()
-            certsToStore.add(leafCert)
-            certsToStore.addAll(intermediates)
-
-            // BouncyCastle provider ile Collection CertStore — Android default provider P-384 EC'yi desteklemiyor
-            val certStore = CertStore.getInstance("Collection", CollectionCertStoreParameters(certsToStore), BouncyCastleProvider.PROVIDER_NAME)
-            val target = X509CertSelector()
-            target.certificate = leafCert
-
             // Güven Çapalarını (Trust Anchors) belirle
             val trustAnchors = mutableSetOf<TrustAnchor>()
             trustAnchors.add(TrustAnchor(awsRootCert, null)) // Resmi G1
 
-            // 4. cabundle içindeki bilinen parmak izlerini de alternatif Anchor olarak ekle (Fallback)
+            // 3. cabundle içindeki bilinen parmak izlerini de alternatif Anchor olarak ekle (Fallback)
             // Eğer G1'e çıkamıyorsa veya bölge kendi özel kökünü kullanıyorsa çalışmasını sağlar.
             for (cert in intermediates) {
                 val fp = cert.encoded.sha256Hex().lowercase()
@@ -263,14 +254,8 @@ IwLz3/Y=
                 }
             }
 
-            val params = PKIXBuilderParameters(trustAnchors, target)
-            params.addCertStore(certStore)
-            params.isRevocationEnabled = false
+            validateChain(leafCert, intermediates, trustAnchors)
 
-            // 5. Zinciri Oluştur ve Doğrula — "BC" ile BouncyCastle'ı zorla (P-384 EC desteği)
-            val builder = CertPathBuilder.getInstance("PKIX", BouncyCastleProvider.PROVIDER_NAME)
-            builder.build(params) // Geçerli bir zincir bulamazsa exception atar
-            
             Log.i(TAG, "[Tasdik] ✅ Sertifika zinciri oluşturuldu ve doğrulandı.")
             Pair(true, "OK")
 
@@ -281,6 +266,52 @@ IwLz3/Y=
             AppLog.error("Zincir doğrulama hatası: ${e.message}$detail", TAG, e)
             Pair(false, "Sertifika Hatası: ${e.message}$detail")
         }
+    }
+
+    /** Telefon saati geri kalabilir: leaf ~3 saatte bir yenilenir ve notBefore yenilenme anıdır. */
+    private const val CLOCK_BEHIND_TOLERANCE_MS = 5 * 60 * 1000L
+
+    /**
+     * Zinciri [now] anına göre doğrular; geçerli zincir yoksa exception atar.
+     * Henüz başlamamış sertifika varsa zincirin TAMAMI bir kez de toleranslı saatle doğrulanır.
+     * Saat yalnız ileri alınır: süresi dolmuş sertifika için tolerans yoktur.
+     */
+    internal fun validateChain(
+        leafCert: X509Certificate,
+        intermediates: List<X509Certificate>,
+        trustAnchors: Set<TrustAnchor>,
+        now: Date = Date()
+    ) {
+        try {
+            buildChain(leafCert, intermediates, trustAnchors, now)
+        } catch (e: CertPathBuilderException) {
+            if ((intermediates + leafCert).none { it.notBefore.after(now) }) throw e
+            buildChain(leafCert, intermediates, trustAnchors, Date(now.time + CLOCK_BEHIND_TOLERANCE_MS))
+            AppLog.info("[Tasdik] Zincir saat toleransıyla doğrulandı (telefon saati geri)", TAG)
+        }
+    }
+
+    private fun buildChain(
+        leafCert: X509Certificate,
+        intermediates: List<X509Certificate>,
+        trustAnchors: Set<TrustAnchor>,
+        date: Date
+    ) {
+        // cabundle içindeki sıra belirsiz olabilir. CertPathBuilder otomatik sıralar.
+        // BouncyCastle provider ile Collection CertStore — Android default provider P-384 EC'yi desteklemiyor
+        val certs = listOf(leafCert) + intermediates
+        val certStore = CertStore.getInstance("Collection", CollectionCertStoreParameters(certs), BouncyCastleProvider.PROVIDER_NAME)
+        val target = X509CertSelector()
+        target.certificate = leafCert
+
+        val params = PKIXBuilderParameters(trustAnchors, target)
+        params.addCertStore(certStore)
+        params.isRevocationEnabled = false
+        params.date = date
+
+        // "BC" ile BouncyCastle'ı zorla (P-384 EC desteği)
+        val builder = CertPathBuilder.getInstance("PKIX", BouncyCastleProvider.PROVIDER_NAME)
+        builder.build(params) // Geçerli bir zincir bulamazsa exception atar
     }
 
     // 
